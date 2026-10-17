@@ -1,0 +1,46 @@
+# Python runtime & byte-code
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Environments & virtualenvs
+.venv/
+venv/
+ENV/
+env/
+.env
+
+# Data directories (keep directory structure with .gitkeep, ignore data files)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/external/*
+!data/external/.gitkeep
+
+# IDEs & Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Testing & Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Models & Large Checkpoints
+*.pkl
+*.joblib
+*.onnx
+*.pt
+*.pth
+*.h5
+
+# OS generated files
+.DS_Store
+Thumbs.db

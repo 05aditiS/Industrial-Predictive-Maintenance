@@ -1,0 +1,3 @@
+model_name,mae,rmse,r2,num_features,training_engines,validation_engines,validation_rows,is_winner
+Random Forest Baseline,12.1791,21.1447,0.9084,109,80,20,4217,False
+XGBoost Regressor,11.8314,21.0319,0.9094,109,80,20,4217,True

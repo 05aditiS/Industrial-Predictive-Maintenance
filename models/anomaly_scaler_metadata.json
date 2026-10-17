@@ -1,0 +1,7 @@
+{
+  "train_min_anomaly_score": 0.38978751217250185,
+  "train_max_anomaly_score": 0.5834652437841442,
+  "contamination": 0.05,
+  "n_estimators": 100,
+  "random_state": 42
+}
