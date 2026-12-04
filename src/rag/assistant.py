@@ -137,7 +137,15 @@ class MaintenanceAssistant:
         pred = result.get("predicted_rul")
         if pred is not None:
             rul_txt = f"{pred:.0f} cycles" if pred > 0 else "at or below zero cycles (past predicted end of life)"
+            lo, hi = result.get("rul_lower"), result.get("rul_upper")
+            if lo is not None and hi is not None:
+                rul_txt += f" (90% prediction interval {lo:.0f}–{hi:.0f})"
             lines.append(f"Predicted RUL {rul_txt}, planning band: {rul_band(pred)}.")
+            if lo is not None and pred > 30 and lo <= 30:
+                lines.append(
+                    "The interval's lower bound is already in the Imminent band; "
+                    "plan against the lower bound, not the central estimate."
+                )
         if result.get("anomaly_risk") is not None:
             flag = "flagged as anomalous" if result.get("is_anomaly") else "not flagged"
             lines.append(f"Anomaly risk {result['anomaly_risk']:.2f} ({flag}).")
@@ -177,6 +185,9 @@ class MaintenanceAssistant:
         terms = [f"{result.get('health_status', '')} status"]
         if result.get("is_anomaly"):
             terms.append("anomaly flag")
+        lo, pred = result.get("rul_lower"), result.get("predicted_rul")
+        if lo is not None and pred is not None and pred > 30 and lo <= 30:
+            terms.append("prediction interval lower bound")
         terms.extend(d.sensor for d in deviations)
         hint = self.subsystem_hint(deviations)
         if hint:

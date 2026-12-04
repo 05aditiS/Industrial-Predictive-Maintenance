@@ -187,6 +187,18 @@ python -m unittest discover -s tests -p "test_*.py"
 
 The maintenance assistant works in offline extractive mode by default. Anthropic Claude answers are optional and require the `anthropic` package and an `ANTHROPIC_API_KEY`.
 
+## 🐳 Run with Docker
+
+Put `train_FD001.txt` in `data/raw/CMAPSS/` first.
+
+```bash
+docker compose build
+docker compose run --rm train
+docker compose up -d api
+curl http://localhost:8000/health
+docker compose down
+```
+
 ## 📊 Dataset
 
 This project uses NASA C-MAPSS FD001 turbofan sensor sequences to estimate remaining useful life. The validation split is engine-level: validation engines are held out from training.
@@ -366,12 +378,30 @@ The real-time demo CSV contains 298 scored cycles for Unit 3. Comparing rows wit
 
 ![Real-time inference demo](docs/figures/realtime_inference_demo.png)
 
+### Prediction intervals
+
+Mondrian conformalized quantile regression uses 64 fit engines and 16 calibration engines, with calibration performed per predicted-RUL band. It was evaluated on the 20 validation engines against a target coverage of 90%.
+
+| Predicted-RUL band | Validation rows | Coverage | Mean interval width (cycles) |
+|---|---:|---:|---:|
+| All | 4,217 | 80.9% | 44.1 |
+| RUL ≤ 30 | 620 | 94.5% | 7.8 |
+| RUL 31–60 | 600 | 80.2% | 9.6 |
+| RUL 61–125 | 1,300 | 80.1% | 29.1 |
+| RUL > 125 | 1,697 | 76.8% | 80.9 |
+
+Overall coverage is below the 90% target. The RUL ≤ 30 band exceeds 90%; the RUL 31–60, RUL 61–125, and RUL > 125 bands are below 90%.
+
+| Example prediction intervals | Coverage by RUL band |
+|:---:|:---:|
+| ![RUL interval examples](docs/figures/intervals/rul_interval_examples.png) | ![RUL interval coverage](docs/figures/intervals/rul_interval_coverage.png) |
+
 ## 🔌 API
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/health` | Service and inference readiness |
-| POST | `/api/v1/telemetry` | Score one sensor cycle |
+| POST | `/api/v1/telemetry` | Score one sensor cycle and return predicted RUL with optional `rul_lower` and `rul_upper` bounds |
 | GET | `/api/v1/engines/{unit_id}/state` | Inspect an engine's stream state |
 | DELETE | `/api/v1/engines/{unit_id}/state` | Reset an engine's stream state |
 | GET | `/api/v1/fleet` | Get the current fleet health snapshot |
@@ -399,6 +429,8 @@ The telemetry request does not accept a ground-truth `rul` value.
 
 ```text
 .
+├── Dockerfile
+├── docker-compose.yml
 ├── configs/                 # Configuration files
 ├── data/
 │   ├── raw/CMAPSS/          # Place train_FD001.txt here
@@ -416,6 +448,7 @@ The telemetry request does not accept a ground-truth `rul` value.
 │   ├── features/            # Causal feature engineering
 │   ├── inference/           # Streaming inference engine
 │   ├── models/              # RUL, SHAP, and anomaly models
+│   ├── pipeline.py          # End-to-end training pipeline
 │   └── rag/                 # Retrieval and maintenance assistant
 └── tests/                   # Unit and API tests
 ```
@@ -424,14 +457,14 @@ The telemetry request does not accept a ground-truth `rul` value.
 
 - [x] Stages 1–14: data pipeline, models, explanations, health assessment, real-time inference, API, RAG assistant, and dashboard.
 - [ ] Evaluate on additional C-MAPSS subsets.
-- [ ] Add prediction intervals for RUL estimates.
-- [ ] Package the service for container deployment.
+- [x] Add prediction intervals for RUL estimates.
+- [x] Package the service for container deployment.
 
 ## ⚠️ Limitations
 
 - Evaluation here uses FD001; performance on other C-MAPSS subsets or real fleets is not established.
 - C-MAPSS is simulated data and does not represent every field sensor, maintenance, or operating condition.
-- RUL outputs are point estimates; the API does not provide prediction intervals.
+- Prediction intervals did not reach the 90% target overall or in three of the four RUL bands on the validation data.
 - The health score's equal anomaly-risk and RUL-risk weighting is a heuristic, not a calibrated failure probability.
 - The maintenance knowledge base is illustrative and must not replace approved manufacturer or site procedures.
 - The recorded real-time and batch result files show a measurable RUL difference; the included artifacts do not demonstrate exact parity.

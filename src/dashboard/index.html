@@ -92,6 +92,7 @@ tbody tr.row.selected { background: var(--band); box-shadow: inset 3px 0 0 var(-
 .tooltip .t-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
 .tooltip .t-row strong { font-variant-numeric: tabular-nums; }
 .tooltip .key { display: inline-block; width: 12px; height: 2px; background: var(--series-1); margin-right: 6px; vertical-align: middle; }
+.range { font-size: 11px; color: var(--text-secondary); font-weight: 400; }
 .empty { color: var(--text-secondary); padding: 24px 0; text-align: center; }
 .answer { white-space: pre-wrap; font-size: 13px; line-height: 1.5; background: var(--page); border-radius: 8px; padding: 12px; max-height: 420px; overflow: auto; }
 .cites { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -141,7 +142,7 @@ details summary { cursor: pointer; color: var(--accent-ink); font-size: 13px; ma
     <section class="card" aria-label="Fleet table">
       <h2>Fleet</h2>
       <table>
-        <thead><tr><th>Engine</th><th class="num">Cycle</th><th>Health</th><th>Status</th><th class="num">Pred. RUL</th><th class="num">Anomalies</th></tr></thead>
+        <thead><tr><th>Engine</th><th class="num">Cycle</th><th>Health</th><th>Status</th><th class="num">RUL<div class="range">90% range</div></th><th class="num">Anomalies</th></tr></thead>
         <tbody id="fleet-body"><tr><td colspan="6" class="empty">Start the replay to stream telemetry.</td></tr></tbody>
       </table>
       <div class="note">Sorted by health score, lowest first. Select a row to inspect the engine.</div>
@@ -157,7 +158,7 @@ details summary { cursor: pointer; color: var(--accent-ink); font-size: 13px; ma
         </div>
         <details id="data-details">
           <summary>Show data table (last 20 cycles)</summary>
-          <table><thead><tr><th class="num">Cycle</th><th class="num">Health</th><th>Status</th><th class="num">Pred. RUL</th><th class="num">Anomaly risk</th><th class="num">Flag</th></tr></thead>
+          <table><thead><tr><th class="num">Cycle</th><th class="num">Health</th><th>Status</th><th class="num">Pred. RUL</th><th class="num">90% interval</th><th class="num">Anomaly risk</th><th class="num">Flag</th></tr></thead>
           <tbody id="data-body"></tbody></table>
         </details>
       </section>
@@ -224,14 +225,14 @@ details summary { cursor: pointer; color: var(--accent-ink); font-size: 13px; ma
   // ---------------- Charts (small multiples, one series each, shared crosshair) -------------
   const CHARTS = [
     { id: "chart-health", key: "health_score", title: "Health score", unit: "/100", digits: 1, yMin: 0, yMax: 100, refs: [30, 70] },
-    { id: "chart-rul", key: "predicted_rul", title: "Predicted RUL", unit: " cycles", digits: 0, yMin: 0, yMax: null, refs: [30] },
+    { id: "chart-rul", key: "predicted_rul", title: "Predicted RUL", unit: " cycles", digits: 0, yMin: 0, yMax: null, refs: [30], band: ["rul_lower", "rul_upper"] },
     { id: "chart-anom", key: "anomaly_risk", title: "Anomaly risk", unit: "", digits: 2, yMin: 0, yMax: 1, refs: [] },
   ];
   const SVGNS = "http://www.w3.org/2000/svg";
   const svgEl = (tag, attrs) => { const n = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
   let history = [];
 
-  function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; }
+  function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const m = v / p; const step = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((x) => m <= x); return step * p; }
 
   function drawCharts() {
     const scored = history.filter((h) => h.status === "SCORED");
@@ -240,6 +241,8 @@ details summary { cursor: pointer; color: var(--accent-ink); font-size: 13px; ma
       host.appendChild(el("h3", {}, c.title));
       const last = scored[scored.length - 1];
       host.appendChild(el("div", { class: "latest" }, last ? fmt(last[c.key], c.digits) + c.unit : "–"));
+      if (c.band && last && last[c.band[0]] != null) host.appendChild(el("div", { class: "sub" }, `90% interval ${fmt(last[c.band[0]])}–${fmt(last[c.band[1]])}`));
+      else host.appendChild(el("div", { class: "sub" }, "\u00a0"));
       const H = 160, m = { l: 34, r: 8, t: 8, b: 22 };
       const W = Math.max(200, host.clientWidth || 300);
       const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${c.title} by cycle` });
@@ -247,7 +250,7 @@ details summary { cursor: pointer; color: var(--accent-ink); font-size: 13px; ma
       if (!scored.length) return;
       const xs = scored.map((d) => d.cycle);
       const x0 = Math.min(...xs), x1 = Math.max(x0 + 1, Math.max(...xs));
-      const yMax = c.yMax ?? niceMax(Math.max(...scored.map((d) => d[c.key] || 0), 1));
+      const yMax = c.yMax ?? niceMax(Math.max(...scored.map((d) => Math.max(d[c.key] || 0, c.band ? (d[c.band[1]] || 0) : 0)), 1));
       const sx = (v) => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r);
       const sy = (v) => m.t + (1 - (Math.max(c.yMin, Math.min(yMax, v)) - c.yMin) / (yMax - c.yMin)) * (H - m.t - m.b);
       [0, 0.5, 1].forEach((f) => {
@@ -260,6 +263,12 @@ details summary { cursor: pointer; color: var(--accent-ink); font-size: 13px; ma
         svg.appendChild(svgEl("line", { x1: m.l, x2: W - m.r, y1: sy(r), y2: sy(r), stroke: "var(--axis)", "stroke-dasharray": "3 3", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
       });
       [x0, x1].forEach((v, i) => { const t = svgEl("text", { x: sx(v), y: H - 6, "text-anchor": i ? "end" : "start", "font-size": 10, fill: "var(--text-secondary)" }); t.textContent = `cycle ${v}`; svg.appendChild(t); });
+      if (c.band && scored.some((p) => p[c.band[0]] != null)) {
+        const pts = scored.filter((p) => p[c.band[0]] != null);
+        const top = pts.map((p, i) => `${i ? "L" : "M"}${sx(p.cycle).toFixed(2)},${sy(p[c.band[1]]).toFixed(2)}`).join("");
+        const bottom = pts.slice().reverse().map((p) => `L${sx(p.cycle).toFixed(2)},${sy(p[c.band[0]]).toFixed(2)}`).join("");
+        svg.appendChild(svgEl("path", { d: `${top}${bottom}Z`, fill: "var(--series-1)", "fill-opacity": 0.15, stroke: "none" }));
+      }
       const d = scored.map((p, i) => `${i ? "L" : "M"}${sx(p.cycle).toFixed(2)},${sy(p[c.key]).toFixed(2)}`).join("");
       svg.appendChild(svgEl("path", { d, fill: "none", stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
       const hair = svgEl("line", { y1: m.t, y2: H - m.b, stroke: "var(--text-secondary)", "stroke-width": 1, visibility: "hidden", "vector-effect": "non-scaling-stroke" });
@@ -290,6 +299,12 @@ details summary { cursor: pointer; color: var(--accent-ink); font-size: 13px; ma
       const name = el("span"); name.appendChild(el("span", { class: "key" })); name.appendChild(document.createTextNode(c.title));
       row.appendChild(el("strong", {}, fmt(best[c.key], c.digits) + c.unit)); row.appendChild(name);
       row.style.flexDirection = "row-reverse"; tip.appendChild(row);
+      if (c.band && best[c.band[0]] != null) {
+        const r2 = el("div", { class: "t-row" });
+        r2.appendChild(el("span", { class: "sub" }, "90% interval"));
+        r2.appendChild(el("span", { class: "sub" }, `${fmt(best[c.band[0]])}–${fmt(best[c.band[1]])}`));
+        tip.appendChild(r2);
+      }
     });
     const st = el("div", { class: "t-row" }); st.style.marginTop = "4px"; st.appendChild(pill(best.health_status)); tip.appendChild(st);
     tip.style.display = "block";
@@ -310,6 +325,7 @@ details summary { cursor: pointer; color: var(--accent-ink); font-size: 13px; ma
       tr.appendChild(el("td", { class: "num" }, fmt(h.health_score, 1)));
       const td = el("td"); td.appendChild(pill(h.health_status)); tr.appendChild(td);
       tr.appendChild(el("td", { class: "num" }, fmt(h.predicted_rul, 0)));
+      tr.appendChild(el("td", { class: "num" }, h.rul_lower != null ? `${fmt(h.rul_lower)}–${fmt(h.rul_upper)}` : "–"));
       tr.appendChild(el("td", { class: "num" }, fmt(h.anomaly_risk, 2)));
       tr.appendChild(el("td", { class: "num" }, h.is_anomaly ? "Anomaly" : "–"));
       body.appendChild(tr);
@@ -330,7 +346,9 @@ details summary { cursor: pointer; color: var(--accent-ink); font-size: 13px; ma
       tr.appendChild(el("td", { class: "num" }, e.cycle));
       const hc = el("td"); const bar = el("span", { class: "bar" }); const fill = el("span"); fill.style.width = `${Math.max(0, Math.min(100, e.health_score ?? 0))}%`; bar.appendChild(fill); hc.appendChild(bar); hc.appendChild(document.createTextNode(fmt(e.health_score, 0))); tr.appendChild(hc);
       const sc = el("td"); sc.appendChild(pill(e.health_status)); tr.appendChild(sc);
-      tr.appendChild(el("td", { class: "num" }, fmt(e.predicted_rul, 0)));
+      const rc = el("td", { class: "num" }); rc.appendChild(document.createTextNode(fmt(e.predicted_rul, 0)));
+      if (e.rul_lower != null) rc.appendChild(el("div", { class: "range" }, `${fmt(e.rul_lower)}–${fmt(e.rul_upper)}`));
+      tr.appendChild(rc);
       tr.appendChild(el("td", { class: "num" }, e.anomaly_count));
       const pick = () => selectEngine(e.unit_id);
       tr.addEventListener("click", pick);
@@ -391,7 +409,11 @@ details summary { cursor: pointer; color: var(--accent-ink); font-size: 13px; ma
       const resp = await api(`/engines/${state.selected}/recommendation`);
       state.lastRec = { status: latest.health_status, cycle: latest.cycle };
       renderAssistant(resp);
-    } catch (err) { $("rag-answer").textContent = `Assistant unavailable: ${err.message}`; }
+    } catch (err) {
+      $("rag-answer").textContent = /no scored telemetry/i.test(err.message)
+        ? "Waiting for the first scored cycle of this engine…"
+        : `Assistant unavailable: ${err.message}`;
+    }
   }
   $("ask-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -414,6 +436,7 @@ details summary { cursor: pointer; color: var(--accent-ink); font-size: 13px; ma
   }
   async function step(n) {
     if (state.busy) { if (!state.playing) state.queued = (state.queued || 0) + n; return; }
+    if (n > 100) { state.queued = (state.queued || 0) + (n - 100); n = 100; }  // API limit per step
     state.busy = true;
     try {
       const s = await api("/simulation/step", { method: "POST", body: JSON.stringify({ cycles: n }) });

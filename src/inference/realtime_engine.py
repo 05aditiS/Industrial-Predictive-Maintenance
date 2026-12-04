@@ -52,6 +52,9 @@ class InferenceResult:
         Operational cycle number.
     predicted_rul : Optional[float]
         Predicted Remaining Useful Life from primary XGBoost model.
+    rul_lower, rul_upper : Optional[float]
+        Calibrated prediction interval for RUL (default 90%), available when the
+        interval model (models/rul_interval_model.joblib) is present.
     anomaly_score : Optional[float]
         Inverted Isolation Forest anomaly score (-score_samples). Higher = more anomalous.
     is_anomaly : Optional[int]
@@ -76,6 +79,8 @@ class InferenceResult:
     unit_id: int
     cycle: int
     predicted_rul: Optional[float] = None
+    rul_lower: Optional[float] = None
+    rul_upper: Optional[float] = None
     anomaly_score: Optional[float] = None
     is_anomaly: Optional[int] = None
     anomaly_risk: Optional[float] = None
@@ -123,7 +128,8 @@ class RealTimeInferenceEngine:
         anomaly_model_path: Union[str, Path] = "models/anomaly_isolation_forest.joblib",
         anomaly_metadata_path: Union[str, Path] = "models/anomaly_scaler_metadata.json",
         window_size: int = 10,
-        min_warmup_cycles: int = 1
+        min_warmup_cycles: int = 1,
+        interval_model_path: Optional[Union[str, Path]] = "auto",
     ):
         """
         Initializes the inference engine and preloads all required ML artifacts.
@@ -144,6 +150,10 @@ class RealTimeInferenceEngine:
             Minimum cycles required before producing predictions (default: 1).
             In Stage 4, min_periods=1 was used during training, enabling valid scoring
             from cycle 1 onwards. If set > 1, cycles < min_warmup_cycles return WARMUP.
+        interval_model_path : Optional[Union[str, Path]]
+            RUL prediction-interval model (`src.models.rul_intervals`). "auto" loads
+            `rul_interval_model.joblib` next to the RUL model if it exists; None
+            disables intervals; an explicit path must exist.
         """
         self.rul_model_path = Path(rul_model_path)
         self.schema_path = Path(schema_path)
@@ -183,7 +193,23 @@ class RealTimeInferenceEngine:
             else 1.0
         )
 
-        # 5. Internal State Storage (per unit_id)
+        # 5. Optional RUL Prediction-Interval Model
+        self.interval_model_path: Optional[Path] = None
+        self.interval_model: Optional[Dict[str, Any]] = None
+        if interval_model_path == "auto":
+            candidate = self.rul_model_path.parent / "rul_interval_model.joblib"
+            if candidate.exists():
+                self.interval_model_path = candidate
+        elif interval_model_path is not None:
+            self.interval_model_path = Path(interval_model_path)
+            if not self.interval_model_path.exists():
+                raise FileNotFoundError(f"Interval model not found at: {self.interval_model_path}")
+        if self.interval_model_path is not None:
+            self.interval_model = joblib.load(self.interval_model_path)
+            if list(self.interval_model["feature_schema"]) != list(self.feature_schema):
+                raise ValueError("Interval model feature schema does not match the RUL feature schema.")
+
+        # 6. Internal State Storage (per unit_id)
         # Format: unit_id -> list of raw observation dictionaries (up to window_size)
         self._buffers: Dict[int, List[Dict[str, float]]] = {}
         # Format: unit_id -> last seen cycle integer
@@ -416,6 +442,14 @@ class RealTimeInferenceEngine:
         # 6. RUL Inference (XGBoost)
         pred_rul = float(self.rul_model.predict(X_df)[0])
 
+        # 6b. Calibrated RUL prediction interval (optional)
+        rul_lower: Optional[float] = None
+        rul_upper: Optional[float] = None
+        if self.interval_model is not None:
+            from src.models.rul_intervals import predict_interval
+            lo, hi = predict_interval(self.interval_model, X_df, point=np.array([pred_rul]))
+            rul_lower, rul_upper = float(lo[0]), float(hi[0])
+
         # 7. Anomaly Inference (Isolation Forest)
         raw_score = float(self.anomaly_model.score_samples(X_df)[0])
         anomaly_score = -raw_score  # Higher score = more anomalous
@@ -449,6 +483,8 @@ class RealTimeInferenceEngine:
             unit_id=unit_id,
             cycle=cycle,
             predicted_rul=pred_rul,
+            rul_lower=rul_lower,
+            rul_upper=rul_upper,
             anomaly_score=anomaly_score,
             is_anomaly=is_anomaly,
             anomaly_risk=anomaly_risk,

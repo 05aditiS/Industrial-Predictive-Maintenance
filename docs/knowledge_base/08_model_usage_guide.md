@@ -12,6 +12,10 @@ tags: model, prediction, rul, xgboost, isolation forest, health score, uncertain
   failure.
 - **Anomaly score** comes from an Isolation Forest trained on the same
   engines. It measures how unusual the current sensor pattern is.
+- **Prediction interval** gives a range around predicted RUL (90% by default).
+  It is calibrated on engines held out from training: on unseen engines, about
+  9 in 10 true RUL values fall inside it. The range is wide early in life and
+  narrows as the engine approaches failure.
 - **Health score** blends the two with equal weight. The weighting and the
   125-cycle reference are research choices, not calibrated failure
   probabilities.
@@ -35,6 +39,9 @@ tags: model, prediction, rul, xgboost, isolation forest, health score, uncertain
 - Use the trend over several cycles, not a single reading.
 - Plan with a margin: treat predicted RUL as a central estimate and schedule
   work well before it reaches zero.
+- When a prediction interval is shown, plan against its lower bound. If the
+  lower bound is already in the Imminent band (30 cycles or less), treat
+  removal planning as urgent even if the central estimate is higher.
 - When the prediction disagrees with an inspection finding, the inspection
   finding wins. Record the disagreement so the model can be reviewed.
 - Never use the platform as the only basis for a safety-of-flight or

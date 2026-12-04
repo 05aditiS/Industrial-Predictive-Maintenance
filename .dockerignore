@@ -1,0 +1,30 @@
+# Version control and environments
+.git
+.gitignore
+.venv
+venv
+env
+.env
+
+# Data and trained binaries are mounted at runtime, not baked into the image
+data/
+models/*.joblib
+models/*.pkl
+
+# Not needed at runtime
+notebooks/
+tests/
+docs/figures/
+docs/*.csv
+*.md
+!docs/knowledge_base/*.md
+
+# Python and tooling caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -74,6 +74,8 @@ class TelemetryResponse(BaseModel):
                 "unit_id": 3,
                 "cycle": 1,
                 "predicted_rul": 180.61,
+                "rul_lower": 121.4,
+                "rul_upper": 268.9,
                 "anomaly_score": 0.5259,
                 "is_anomaly": 1,
                 "anomaly_risk": 0.7027,
@@ -90,6 +92,8 @@ class TelemetryResponse(BaseModel):
     unit_id: int = Field(..., description="Engine identifier")
     cycle: int = Field(..., description="Operational cycle number")
     predicted_rul: Optional[float] = Field(None, description="Predicted Remaining Useful Life in cycles")
+    rul_lower: Optional[float] = Field(None, ge=0.0, description="Lower bound of the calibrated RUL prediction interval (90% by default)")
+    rul_upper: Optional[float] = Field(None, ge=0.0, description="Upper bound of the calibrated RUL prediction interval (90% by default)")
     anomaly_score: Optional[float] = Field(None, description="Inverted Isolation Forest anomaly score")
     is_anomaly: Optional[int] = Field(None, description="Binary anomaly flag (1=anomalous, 0=normal)")
     anomaly_risk: Optional[float] = Field(None, ge=0.0, le=1.0, description="Train-normalized anomaly risk in [0, 1]")
@@ -131,6 +135,7 @@ class ServiceHealthResponse(BaseModel):
     version: str = Field(default="0.1.0", description="API version")
     active_engines_count: int = Field(..., description="Number of engine units currently tracked in memory")
     model_artifacts: List[str] = Field(..., description="List of preloaded model artifact paths")
+    rul_intervals: bool = Field(False, description="True if calibrated RUL prediction intervals are enabled")
 
 
 # ----------------------------------------------------------------------

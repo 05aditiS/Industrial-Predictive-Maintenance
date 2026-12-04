@@ -159,6 +159,12 @@ class EngineManager:
             return self.engine.active_units
 
     @property
+    def interval_model_path(self) -> Optional[str]:
+        """Path of the RUL prediction-interval model, or None if intervals are disabled."""
+        path = getattr(self.engine, "interval_model_path", None)
+        return str(path) if path else None
+
+    @property
     def model_artifacts(self) -> List[str]:
         """Returns list of preloaded model artifact paths."""
         return [
