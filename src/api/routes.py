@@ -83,7 +83,8 @@ async def health_check(
         inference_engine="ready",
         version="0.1.0",
         active_engines_count=len(manager.active_units),
-        model_artifacts=manager.model_artifacts
+        model_artifacts=manager.model_artifacts,
+        rul_intervals=manager.interval_model_path is not None,
     )
 
 

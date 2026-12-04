@@ -1,0 +1,64 @@
+{
+  "method": "Mondrian conformalized quantile regression (XGBoost reg:quantileerror)",
+  "alpha": 0.1,
+  "target_coverage": 0.9,
+  "fit_engines": 64,
+  "calibration_engines": 16,
+  "calibration_rows": 3199,
+  "conformal_offset_cycles": 0.8370661735534668,
+  "band_edges_predicted_rul": [
+    30.0,
+    60.0,
+    125.0
+  ],
+  "band_offsets_cycles": [
+    0.42308712005615234,
+    0.17756271362304688,
+    1.5658950805664062,
+    2.18402099609375
+  ],
+  "validation": {
+    "rows": 4217,
+    "engines": 20,
+    "target_coverage": 0.9,
+    "coverage": 0.8088688641214133,
+    "mean_width": 44.05281112087064
+  },
+  "by_rul_band": [
+    {
+      "rul_band": "All",
+      "rows": 4217,
+      "coverage": 0.8088688641214133,
+      "mean_width": 44.05281112087064,
+      "median_width": 22.869232177734375
+    },
+    {
+      "rul_band": "RUL <= 30",
+      "rows": 620,
+      "coverage": 0.9451612903225807,
+      "mean_width": 7.824814360132141,
+      "median_width": 7.79938805103302
+    },
+    {
+      "rul_band": "RUL 31-60",
+      "rows": 600,
+      "coverage": 0.8016666666666666,
+      "mean_width": 9.627430531183878,
+      "median_width": 9.145041465759277
+    },
+    {
+      "rul_band": "RUL 61-125",
+      "rows": 1300,
+      "coverage": 0.8007692307692308,
+      "mean_width": 29.07786122248723,
+      "median_width": 19.81140899658203
+    },
+    {
+      "rul_band": "RUL > 125",
+      "rows": 1697,
+      "coverage": 0.7678255745433117,
+      "mean_width": 80.93202220712189,
+      "median_width": 80.58084106445312
+    }
+  ]
+}
