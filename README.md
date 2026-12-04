@@ -167,6 +167,7 @@ python -m src.data.split_dataset
 python -m src.models.xgboost_model
 python -m src.models.anomaly_detection
 python -m src.rag.sensor_context
+python -m src.models.subset_benchmark
 ```
 
 ### Run the service
@@ -396,6 +397,27 @@ Overall coverage is below the 90% target. The RUL ≤ 30 band exceeds 90%; the R
 |:---:|:---:|
 | ![RUL interval examples](docs/figures/intervals/rul_interval_examples.png) | ![RUL interval coverage](docs/figures/intervals/rul_interval_coverage.png) |
 
+### Benchmark on all C-MAPSS subsets (official test sets)
+
+For each subset, the models are trained on all training engines, predict RUL at the last available cycle of each test engine, and are evaluated against the corresponding `RUL_FD00x.txt`. FD002 and FD004 use per-operating-condition sensor normalization fitted on training data and then applied to test data.
+
+| Subset | Conditions | Fault modes | Test engines | Uncapped RMSE | Uncapped MAE | Capped RMSE | Capped MAE | Capped PHM08 score |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| FD001 | 1 | HPC | 100 | 26.50 | 19.71 | 17.90 | 13.06 | 583.85 |
+| FD002 | 6 | HPC | 259 | 27.08 | 19.32 | 26.80 | 18.42 | 8,141.47 |
+| FD003 | 1 | HPC + fan | 100 | 39.28 | 25.79 | 19.11 | 14.49 | 1,154.55 |
+| FD004 | 6 | HPC + fan | 248 | 38.41 | 28.35 | 29.13 | 21.84 | 6,348.50 |
+
+| RMSE across subsets | Last-cycle predictions |
+|:---:|:---:|
+| ![RUL RMSE by subset and target](docs/figures/subsets/subset_rmse.png) | ![Predicted versus true RUL at each test engine's last cycle](docs/figures/subsets/subset_predictions.png) |
+
+Findings:
+
+- Target capping lowers RMSE and MAE on every official test set; these test engines are truncated before failure, so capping helps with the remaining-life range represented at the last observed cycle.
+- Multi-condition subsets have higher capped-target RMSE than their single-condition counterparts: FD002 vs. FD001 is 26.80 vs. 17.90, and FD004 vs. FD003 is 29.13 vs. 19.11.
+- Condition normalization gives modest RMSE reductions. FD002 changes from 27.90 to 27.08 uncapped and 27.67 to 26.80 capped; FD004 changes from 40.51 to 38.41 uncapped and 29.52 to 29.13 capped.
+
 ## 🔌 API
 
 | Method | Endpoint | Purpose |
@@ -456,13 +478,12 @@ The telemetry request does not accept a ground-truth `rul` value.
 ## 🗺️ Roadmap
 
 - [x] Stages 1–14: data pipeline, models, explanations, health assessment, real-time inference, API, RAG assistant, and dashboard.
-- [ ] Evaluate on additional C-MAPSS subsets.
+- [x] Evaluate on additional C-MAPSS subsets.
 - [x] Add prediction intervals for RUL estimates.
 - [x] Package the service for container deployment.
 
 ## ⚠️ Limitations
 
-- Evaluation here uses FD001; performance on other C-MAPSS subsets or real fleets is not established.
 - C-MAPSS is simulated data and does not represent every field sensor, maintenance, or operating condition.
 - Prediction intervals did not reach the 90% target overall or in three of the four RUL bands on the validation data.
 - The health score's equal anomaly-risk and RUL-risk weighting is a heuristic, not a calibrated failure probability.
