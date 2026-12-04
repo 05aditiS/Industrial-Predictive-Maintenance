@@ -344,7 +344,8 @@ class RealTimeInferenceEngine:
             feat_vec[f"{col}_rms_{self.window_size}"] = float(np.sqrt((series ** 2).mean()))
 
             # Rolling Kurtosis (sample kurtosis, N<4 produces NaN -> 0.0)
-            k = series.kurt()
+            # Constant windows are pinned to 0.0 (see src/features/engineering.py).
+            k = series.kurt() if series.max() > series.min() else 0.0
             feat_vec[f"{col}_kurt_{self.window_size}"] = 0.0 if pd.isna(k) else float(k)
 
             # Difference: s(t) - s(t-1)
