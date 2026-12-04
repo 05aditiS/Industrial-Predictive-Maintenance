@@ -11,3 +11,6 @@ pydantic>=2.0.0
 fastapi>=0.100.0
 uvicorn>=0.22.0
 httpx>=0.24.0
+# Stage 13 (optional): LLM answers for the maintenance assistant.
+# Without it (or without ANTHROPIC_API_KEY) the assistant runs in offline extractive mode.
+# anthropic>=0.40.0

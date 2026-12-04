@@ -18,7 +18,7 @@ This project builds a full-lifecycle Industrial Maintenance Intelligence Platfor
 
 ---
 
-## 🏗 Planned System Architecture
+## 🏗 System Architecture
 
 ```
    ┌──────────────────────┐
@@ -115,12 +115,12 @@ industrial-predictive-maintenance/
   - Train unsupervised Isolation Forest on training engines, score validation telemetry, and compute normalized machine health indicators.
 - [x] **Stage 11: Simulated Real-Time Inference Engine** *(COMPLETE)*
   - Stream windowed telemetry buffers cycle-by-cycle, compute causal rolling features, evaluate preloaded XGBoost + Isolation Forest models, and output composite health scores and statuses with zero future leakage.
-- [ ] **Stage 12: FastAPI REST Service** *(NEXT MILESTONE)*
+- [x] **Stage 12: FastAPI REST Service** *(COMPLETE)*
   - Package models, stateful streaming inference, and health scoring into production-ready FastAPI endpoints with Pydantic validation schemas.
-- [ ] **Stage 13: Maintenance Intelligence (RAG + LLM)**
-  - Vectorize equipment maintenance manuals and SOPs using LangChain/ChromaDB; implement RAG-driven decision support for plant technicians.
-- [ ] **Stage 14: Interactive Operational Dashboard**
-  - Build responsive visual monitoring portal for plant engineers to visualize real-time telemetry, failure probabilities, and SOP recommendations.
+- [x] **Stage 13: Maintenance Intelligence (RAG + LLM)** *(COMPLETE)*
+  - Index a maintenance knowledge base (SOPs, policy, sensor reference) for retrieval, link it to each engine's health status and drifting sensors, and return cited maintenance guidance (offline extractive mode, or Claude when an API key is set).
+- [x] **Stage 14: Interactive Operational Dashboard** *(COMPLETE)*
+  - Browser dashboard served by the API: fleet status, per-engine health / RUL / anomaly trends, telemetry replay controls, and the maintenance assistant.
 
 ---
 
@@ -169,13 +169,13 @@ Both models were trained on identical 80 training engines (17,152 rows) using th
 | Model | MAE (cycles) ↓ | RMSE (cycles) ↓ | R² Score ↑ | Input Features | Validation Rows | Winner Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Random Forest Baseline** | 12.1791 | 21.1447 | 0.9084 | 109 | 4,217 | Baseline |
-| **XGBoost Regressor** | **11.8314** | **21.0319** | **0.9094** | 109 | 4,217 | 🏆 **WINNER** |
+| **XGBoost Regressor** | **11.7853** | **20.7778** | **0.9115** | 109 | 4,217 | 🏆 **WINNER** |
 
 ### Key Performance Findings & Improvements:
 - **Winning Model**: **XGBoost Regressor** (`n_estimators: 100`, `max_depth: 6`, `learning_rate: 0.1`, `subsample: 0.8`, `colsample_bytree: 0.8`)
-- **MAE Reduction**: **0.3477 cycles** reduction in Mean Absolute Error (**2.85% error reduction** over Random Forest).
-- **RMSE Reduction**: **0.1128 cycles** reduction in Root Mean Squared Error (**0.53% error reduction**).
-- **R² Score Increase**: **+0.0010** increase in R² variance explained (reaching **90.94%** total explained variance).
+- **MAE Reduction**: **0.3938 cycles** reduction in Mean Absolute Error (**3.23% error reduction** over Random Forest).
+- **RMSE Reduction**: **0.3669 cycles** reduction in Root Mean Squared Error (**1.74% error reduction**).
+- **R² Score Increase**: **+0.0031** increase in R² variance explained (reaching **91.15%** total explained variance).
 
 ### Stage 7 Saved Artifacts:
 1. **XGBoost Model Binary**: [rul_xgboost.joblib](file:///c:/Users/ADITI/OneDrive/Desktop/python/Industrial-Predictive-Maintenance-And-Maintenance-Intelligence-Platform/models/rul_xgboost.joblib)
@@ -204,7 +204,7 @@ An experimental evaluation was conducted to investigate whether capping the trai
 
 | Strategy | Cap Value | MAE (cycles) ↓ | RMSE (cycles) ↓ | R² Score ↑ | Evaluation Target | Winner Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Uncapped XGBoost Target** | Uncapped | **11.8314** | **21.0319** | **0.9094** | Uncapped Ground Truth | 🏆 **SELECTED OVERALL** |
+| **Uncapped XGBoost Target** | Uncapped | **11.7853** | **20.7778** | **0.9115** | Uncapped Ground Truth | 🏆 **SELECTED OVERALL** |
 | **Capped-125 XGBoost Target** | 125 cycles | 25.2007 | 44.7505 | 0.5896 | Uncapped Ground Truth | Low-RUL Specialist |
 
 ### Low-RUL Error Analysis (Evaluated on Actual Validation RUL):
@@ -474,6 +474,84 @@ Validated across all **298 cycles** of unseen validation engine **Unit 3** compa
 
 ---
 
+## 🌐 Stage 12: FastAPI REST Service
+
+| Method | Route | Purpose |
+| :--- | :--- | :--- |
+| GET | `/health` | Liveness and inference-engine readiness |
+| POST | `/api/v1/telemetry` | Ingest one cycle of raw telemetry; returns predicted RUL, anomaly risk, health score and status |
+| GET / DELETE | `/api/v1/engines/{unit_id}/state` | Inspect or reset an engine's streaming buffer |
+| GET | `/docs`, `/redoc` | Interactive OpenAPI documentation |
+
+Ground-truth `rul` in a telemetry packet is rejected with HTTP 422 (`extra="forbid"`), models are loaded once at startup, and `EngineManager` serializes access with a lock (single-process deployment; multi-worker deployments would need shared state such as Redis).
+
+---
+
+## 🧠 Stage 13: Maintenance Intelligence (RAG + LLM)
+
+```
+Latest scored cycle (Stage 11)          Knowledge base (docs/knowledge_base/*.md)
+  health status, predicted RUL,           9 documents → 36 section chunks
+  anomaly flag, 109 features                     │
+        │                                        ▼
+        ▼                               TF-IDF vector index (src/rag/retriever.py)
+Sensor deviations vs healthy baseline           │
+(src/rag/sensor_context.py)                     │
+        └───────────────► retrieval query ──────┘
+                                 │
+                                 ▼
+          Health-status policy section pinned first + top procedures
+                                 │
+                                 ▼
+     Answer generator (src/rag/generator.py): extractive (offline, default)
+                 or Claude (when ANTHROPIC_API_KEY is set)
+                                 │
+                                 ▼
+            Cited answer, e.g. [SOP-HPC-001 §Inspection steps]
+```
+
+**Components**
+
+- **Knowledge base** (`docs/knowledge_base/`): health-status response policy, sensor reference, HPC degradation SOP, borescope inspection, compressor wash, thermal margin, sensor-fault triage, fan/core speed troubleshooting, and model-usage guidance. Each `##` section is one retrievable chunk with a citation label. *These documents are illustrative, written for the FD001 scenario; they are not OEM manuals. Replace them with your site's approved documents in a real deployment.*
+- **Retriever** (`src/rag/retriever.py`): TF-IDF (unigrams + bigrams) with cosine similarity. Chosen over a dense-embedding store (e.g. ChromaDB) because it runs fully offline with no model download, is deterministic for tests, and is accurate on a corpus this small where exact terms such as `s_11` and `borescope` matter. `BaseRetriever` keeps a dense backend a drop-in swap.
+- **Sensor context** (`src/rag/sensor_context.py`): a 21-channel catalog with the direction each channel moves as FD001 engines degrade (checked against the data), and a healthy baseline (mean/std of each sensor's 10-cycle rolling mean for training rows with RUL > 125). The current rolling means are scored as z-scores; channels beyond 2 SD are reported with whether they move in the degradation direction. Several HPC channels drifting together point retrieval at the HPC procedure; a single drifting channel points it at sensor-fault triage.
+- **Grounding rules** (`src/rag/assistant.py`): the policy section for the engine's current status (Healthy / Warning / Critical) is always cited first, and policy sections for other statuses are excluded. Healthy engines with no drifting sensors receive monitoring guidance only, not repair procedures.
+- **Generators** (`src/rag/generator.py`): `ExtractiveGenerator` quotes the retrieved sections with citations and adds nothing else, so it cannot invent procedures. `AnthropicGenerator` sends the same context to Claude with instructions to answer only from it and cite every step; any API error falls back to the extractive answer. Set `RAG_USE_LLM=0` to force extractive mode.
+
+**Endpoints**
+
+| Method | Route | Purpose |
+| :--- | :--- | :--- |
+| GET | `/api/v1/engines/{unit_id}/recommendation` | Cited recommendation for the engine's latest scored cycle |
+| POST | `/api/v1/maintenance/query` | Free-text question, optionally grounded in an engine (`unit_id`) |
+| GET | `/api/v1/maintenance/documents` | List indexed documents and sections |
+
+Boundary: sensor deviations describe how unusual readings are relative to healthy training data; they do not establish physical root cause, and the platform's guidance never replaces an inspection.
+
+---
+
+## 📺 Stage 14: Interactive Operational Dashboard
+
+Open **http://localhost:8000/dashboard** after starting the API.
+
+![Dashboard](docs/figures/dashboard/dashboard_light.png)
+
+- **Replay controls**: start a replay of 4–20 engines (by default the validation engines the models never saw during training), step 1 or 10 cycles, or play continuously. The replay sends only the 26 raw columns through the same ingest path as `POST /api/v1/telemetry`, and never exposes stream length (in run-to-failure files that would reveal the true RUL).
+- **Fleet overview**: counts per health status (icon + label, never color alone) and a fleet table sorted by health score.
+- **Engine trends**: health score, predicted RUL and anomaly risk as three aligned small-multiple charts with a shared crosshair tooltip, plus a data-table view of the last 20 cycles.
+- **Maintenance assistant**: the engine's drifting sensors, a cited recommendation that refreshes when the status changes, and a question box.
+
+The page is a single self-contained HTML file (`src/dashboard/index.html`, no build step, no CDN), so it works on isolated plant networks. It follows light/dark system settings.
+
+| Method | Route | Purpose |
+| :--- | :--- | :--- |
+| GET | `/dashboard` (and `/` redirect) | Dashboard page |
+| GET | `/api/v1/fleet` | Latest result per engine + status counts |
+| GET | `/api/v1/engines/{unit_id}/history` | Per-cycle results (optional `last_n`) and latest raw sensors |
+| POST | `/api/v1/simulation/start` · `/step` · GET `/status` | Telemetry replay control |
+
+---
+
 ## 🚀 Getting Started
 
 ### 1. Prerequisites
@@ -492,6 +570,35 @@ source .venv/bin/activate
 
 # Copy environment variables
 cp .env.example .env
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+### 3. Get the data
+Download NASA C-MAPSS (Turbofan Engine Degradation Simulation) and place `train_FD001.txt` in `data/raw/CMAPSS/`.
+
+### 4. Build processed data and models
+```bash
+python -c "from src.data.make_dataset import process_and_save_rul_dataset as p; p('data/raw/CMAPSS/train_FD001.txt','data/processed/CMAPSS/train_FD001_with_rul.csv')"
+python -c "from src.features.engineering import create_engineered_dataset as c; c('data/processed/CMAPSS/train_FD001_with_rul.csv','data/processed/CMAPSS/train_FD001_engineered.csv')"
+python -m src.data.split_dataset          # leakage-safe engine-level split
+python -m src.models.xgboost_model        # models/rul_xgboost.joblib
+python -m src.models.anomaly_detection    # models/anomaly_isolation_forest.joblib + scaler metadata
+python -m src.rag.sensor_context          # models/sensor_baseline.json (Stage 13)
+```
+
+### 5. Run the platform
+```bash
+uvicorn src.api.main:app --host 0.0.0.0 --port 8000
+```
+- Dashboard: http://localhost:8000/dashboard
+- API docs: http://localhost:8000/docs
+- Optional LLM answers: `pip install anthropic`, then set `ANTHROPIC_API_KEY` in the shell that runs uvicorn (optionally `RAG_LLM_MODEL`). Without a key the assistant runs in offline extractive mode.
+
+### 6. Run the tests
+```bash
+python -m unittest discover -s tests -p "test_*.py"
 ```
 
 ---

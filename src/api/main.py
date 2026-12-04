@@ -19,10 +19,14 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, RedirectResponse
 
 from src.inference.realtime_engine import RealTimeInferenceEngine
 from src.api.state import EngineManager
-from src.api.routes import root_router, v1_router
+from src.api.routes import root_router, v1_router, rag_router, fleet_router
+from src.rag.assistant import MaintenanceAssistant
+
+DASHBOARD_HTML = PROJECT_ROOT / "src" / "dashboard" / "index.html"
 
 # Configure logging
 logging.basicConfig(
@@ -53,6 +57,19 @@ async def lifespan(app: FastAPI):
         logger.critical(f"FATAL: Failed to preload ML artifacts during startup: {exc}", exc_info=True)
         raise RuntimeError(f"Service startup aborted due to model loading failure: {exc}") from exc
 
+    # Stage 13: the maintenance assistant is optional; the API still serves
+    # predictions if the knowledge base cannot be loaded.
+    try:
+        app.state.assistant = MaintenanceAssistant()
+        logger.info(
+            f"[OK] Maintenance assistant ready ({app.state.assistant.document_count} documents, "
+            f"{len(app.state.assistant.chunks)} sections, generator={app.state.assistant.generator.mode}, "
+            f"sensor baseline={'loaded' if app.state.assistant.sensor_baseline else 'missing'})."
+        )
+    except Exception as exc:
+        logger.warning(f"Maintenance assistant unavailable: {exc}")
+        app.state.assistant = None
+
     yield
 
     logger.info("Service shutdown: cleaning up active engine state.")
@@ -82,7 +99,8 @@ def create_app(engine: Optional[RealTimeInferenceEngine] = None) -> FastAPI:
         description=(
             "REST API service for industrial turbofan health monitoring, real-time "
             "Remaining Useful Life (RUL) prediction with XGBoost, and unsupervised "
-            "anomaly detection with Isolation Forest."
+            "anomaly detection with Isolation Forest, RAG maintenance guidance, and an "
+            "operational dashboard at /dashboard."
         ),
         version="0.1.0",
         docs_url="/docs",
@@ -103,6 +121,17 @@ def create_app(engine: Optional[RealTimeInferenceEngine] = None) -> FastAPI:
     # Register routers
     app.include_router(root_router)
     app.include_router(v1_router)
+    app.include_router(rag_router)
+    app.include_router(fleet_router)
+
+    @app.get("/", include_in_schema=False)
+    async def root_redirect() -> RedirectResponse:
+        return RedirectResponse(url="/dashboard")
+
+    @app.get("/dashboard", include_in_schema=False)
+    async def dashboard() -> FileResponse:
+        """Stage 14 operational dashboard (single self-contained HTML page)."""
+        return FileResponse(DASHBOARD_HTML, media_type="text/html")
 
     if engine is not None:
         app.state.engine_manager = EngineManager(engine)

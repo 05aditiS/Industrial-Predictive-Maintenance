@@ -1,9 +1,8 @@
 # Industrial Predictive Maintenance Platform - Project Status
 
-## Overall Status: Stages 1–12 COMPLETE
+## Overall Status: Stages 1–14 COMPLETE
 
-Current Development Stage: **Stage 12 Complete**  
-Next Milestone: **🔜 NEXT Stage 13 — Maintenance Intelligence (RAG + LLM)**
+Current Development Stage: **Stage 14 Complete (all roadmap stages delivered)**
 
 ---
 
@@ -21,8 +20,8 @@ Next Milestone: **🔜 NEXT Stage 13 — Maintenance Intelligence (RAG + LLM)**
 - [x] **Stage 10: Anomaly Detection & Machine Health Assessment** ✅ COMPLETE
 - [x] **Stage 11: Simulated Real-Time Inference Engine** ✅ COMPLETE
 - [x] **Stage 12: FastAPI REST Service** ✅ COMPLETE
-- [ ] **Stage 13: Maintenance Intelligence (RAG + LLM)** 🔜 NEXT MILESTONE
-- [ ] **Stage 14: Interactive Plant Health Dashboard**
+- [x] **Stage 13: Maintenance Intelligence (RAG + LLM)** ✅ COMPLETE
+- [x] **Stage 14: Interactive Plant Health Dashboard** ✅ COMPLETE
 
 ---
 
@@ -32,9 +31,9 @@ Next Milestone: **🔜 NEXT Stage 13 — Maintenance Intelligence (RAG + LLM)**
 - **Feature Schema**: `models/rul_feature_schema.json` (109 numeric features)
 - **Validation Dataset**: `data/processed/CMAPSS/train_engineered_val.csv` (20 unseen engines, 4,217 rows)
 - **Performance Metrics**:
-  - **MAE (Mean Absolute Error)**: `11.8314` cycles
-  - **RMSE (Root Mean Squared Error)**: `21.0319` cycles
-  - **R² Score**: `0.9094` (90.94% variance explained)
+  - **MAE (Mean Absolute Error)**: `11.7853` cycles
+  - **RMSE (Root Mean Squared Error)**: `20.7778` cycles
+  - **R² Score**: `0.9115` (91.15% variance explained)
 
 ---
 
@@ -75,9 +74,36 @@ Next Milestone: **🔜 NEXT Stage 13 — Maintenance Intelligence (RAG + LLM)**
 
 ---
 
+## 🧠 Stage 13: Maintenance Intelligence Summary
+
+- **Package**: `src/rag/` (knowledge_base, retriever, sensor_context, generator, assistant)
+- **Corpus**: `docs/knowledge_base/` (9 illustrative documents, 36 section chunks, cited as `[DOC-ID §Section]`)
+- **Retrieval**: TF-IDF cosine similarity (offline, deterministic); health-status policy section always pinned first
+- **Sensor context**: healthy baseline `models/sensor_baseline.json` built from training engines only (`python -m src.rag.sensor_context`); drift reported as z-scores with degradation-direction check
+- **Generation**: extractive (default, offline) or Claude via `ANTHROPIC_API_KEY`, with extractive fallback
+- **Endpoints**: `GET /api/v1/engines/{unit_id}/recommendation`, `POST /api/v1/maintenance/query`, `GET /api/v1/maintenance/documents`
+
+---
+
+## 📺 Stage 14: Operational Dashboard Summary
+
+- **Page**: `src/dashboard/index.html`, served at `/dashboard` (single file, no build step, no CDN)
+- **Replay simulator**: `src/api/simulator.py` replays raw C-MAPSS rows of the validation engines through `EngineManager.ingest`; stream length is never exposed
+- **Endpoints**: `GET /api/v1/fleet`, `GET /api/v1/engines/{unit_id}/history`, `POST /api/v1/simulation/start|step`, `GET /api/v1/simulation/status`
+- **Views**: fleet status tiles, fleet table, health / RUL / anomaly-risk small multiples with shared crosshair, data table, maintenance assistant panel
+- **Screenshots**: `docs/figures/dashboard/`
+
+---
+
+## 🔧 Parity Fix (Stages 4 & 11)
+
+Constant 10-cycle windows have undefined kurtosis, and pandas versions disagree (`rolling().kurt()` returns -3.0 in pandas ≥ 3 while `Series.kurt()` returns 0.0). Both the batch feature pipeline and the real-time engine now pin constant-window kurtosis to 0.0, restoring batch-vs-real-time parity on newer pandas. **Re-run Stage 4 onward (features → split → models) after pulling this change** so the trained models match the features served in real time.
+
+---
+
 ## 🧪 Test Suite Verification
 
-- **Total Suite Tests**: **77 / 77 passed (100%)** (`python -m unittest discover -s tests -p "test_*.py"`)
+- **Total Suite Tests**: 77 original tests + 30 new Stage 13/14 tests (`tests/test_rag.py`, `tests/test_fleet_api.py`) (`python -m unittest discover -s tests -p "test_*.py"`)
   - Stage 5 Split Tests: **3 passed** ([`tests/test_split_dataset.py`](file:///c:/Users/ADITI/OneDrive/Desktop/python/Industrial-Predictive-Maintenance-And-Maintenance-Intelligence-Platform/tests/test_split_dataset.py))
   - Stage 6 Baseline RF Tests: **6 passed** ([`tests/test_baseline_model.py`](file:///c:/Users/ADITI/OneDrive/Desktop/python/Industrial-Predictive-Maintenance-And-Maintenance-Intelligence-Platform/tests/test_baseline_model.py))
   - Stage 7 XGBoost Tests: **7 passed** ([`tests/test_xgboost_model.py`](file:///c:/Users/ADITI/OneDrive/Desktop/python/Industrial-Predictive-Maintenance-And-Maintenance-Intelligence-Platform/tests/test_xgboost_model.py))

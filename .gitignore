@@ -9,7 +9,7 @@ __pycache__/
 venv/
 ENV/
 env/
-.env.example
+.env
 
 # Data directories (keep directory structure with .gitkeep, ignore data files)
 data/raw/*

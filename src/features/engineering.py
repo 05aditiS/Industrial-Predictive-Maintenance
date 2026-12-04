@@ -127,13 +127,21 @@ def add_causal_rolling_features(
         )
 
         # 4. Rolling Kurtosis (closed='right', center=False)
-        # N < 4 produces NaN kurtosis in sample formula; fill with 0.0
+        # N < 4 produces NaN kurtosis in sample formula; fill with 0.0.
+        # A constant window has undefined kurtosis; pandas versions disagree
+        # (rolling().kurt() returns -3.0 in pandas>=3, Series.kurt() returns 0.0),
+        # so it is pinned to 0.0 here and in the real-time engine for parity.
         kurt_col = f"{col}_kurt_{window_size}"
-        df_out[kurt_col] = (
+        rolling_kurt = (
             grouped[col]
             .transform(lambda s: s.rolling(window_size, min_periods=1, center=False).kurt())
             .fillna(0.0)
         )
+        rolling_range = grouped[col].transform(
+            lambda s: s.rolling(window_size, min_periods=1, center=False).max()
+            - s.rolling(window_size, min_periods=1, center=False).min()
+        )
+        df_out[kurt_col] = rolling_kurt.where(rolling_range > 0, 0.0)
 
     return df_out
 

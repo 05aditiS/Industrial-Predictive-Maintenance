@@ -131,3 +131,119 @@ class ServiceHealthResponse(BaseModel):
     version: str = Field(default="0.1.0", description="API version")
     active_engines_count: int = Field(..., description="Number of engine units currently tracked in memory")
     model_artifacts: List[str] = Field(..., description="List of preloaded model artifact paths")
+
+
+# ----------------------------------------------------------------------
+# Stage 13: Maintenance Intelligence (RAG) schemas
+# ----------------------------------------------------------------------
+
+class MaintenanceQueryRequest(BaseModel):
+    """Free-text question to the maintenance assistant."""
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "example": {
+                "question": "Ps30 (s_11) keeps rising on this engine. What should I inspect?",
+                "unit_id": 3,
+                "top_k": 4
+            }
+        }
+    )
+
+    question: str = Field(..., min_length=3, max_length=1000, description="Question for the assistant")
+    unit_id: Optional[int] = Field(None, ge=1, description="Optional engine whose latest scored cycle grounds the answer")
+    top_k: int = Field(4, ge=1, le=10, description="Number of knowledge-base sections to retrieve")
+
+
+class Citation(BaseModel):
+    """A knowledge-base section used in an answer."""
+    doc_id: str
+    title: str
+    section: str
+    citation: str
+    score: float
+
+
+class SensorDeviationItem(BaseModel):
+    """A sensor whose rolling mean deviates from its healthy baseline."""
+    sensor: str
+    name: str
+    subsystem: str
+    current_mean: float
+    baseline_mean: float
+    z_score: float
+    expected_direction: int
+    degradation_consistent: bool
+
+
+class MaintenanceResponse(BaseModel):
+    """Answer from the maintenance assistant with citations."""
+    question: str
+    answer: str
+    mode: str = Field(..., description="'extractive' (offline, quotes the knowledge base) or 'llm'")
+    model: Optional[str] = Field(None, description="LLM model used when mode is 'llm'")
+    citations: List[Citation]
+    sensor_deviations: List[SensorDeviationItem] = Field(default_factory=list)
+    unit_id: Optional[int] = None
+    cycle: Optional[int] = None
+    health_status: Optional[str] = None
+
+
+class KnowledgeDocument(BaseModel):
+    """Summary of one knowledge-base document."""
+    doc_id: str
+    title: str
+    category: str
+    sections: List[str]
+
+
+# ----------------------------------------------------------------------
+# Stage 14: Fleet monitoring & replay simulation schemas
+# ----------------------------------------------------------------------
+
+class FleetEngineSummary(TelemetryResponse):
+    """Latest inference result for one engine plus stream counters."""
+    cycles_ingested: int = Field(..., description="Cycles ingested since the last reset")
+    anomaly_count: int = Field(..., description="Anomaly-flagged cycles since the last reset")
+
+
+class FleetResponse(BaseModel):
+    """Latest status of every tracked engine."""
+    engines: List[FleetEngineSummary]
+    status_counts: dict = Field(..., description="Count of engines per health status")
+
+
+class EngineHistoryResponse(BaseModel):
+    """Per-cycle inference history for one engine."""
+    unit_id: int
+    history: List[TelemetryResponse]
+    latest_sensors: Optional[dict] = Field(None, description="Most recent raw sensor and setting values")
+
+
+class SimulationStartRequest(BaseModel):
+    """Selects engines for telemetry replay."""
+    model_config = ConfigDict(extra="forbid")
+    unit_ids: Optional[List[int]] = Field(None, description="Engines to replay; defaults to validation engines")
+    num_units: int = Field(6, ge=1, le=100, description="Number of engines when unit_ids is omitted")
+
+
+class SimulationStepRequest(BaseModel):
+    """Advances the replay by a number of cycles."""
+    model_config = ConfigDict(extra="forbid")
+    cycles: int = Field(1, ge=1, le=100, description="Cycles to replay for every unfinished engine")
+
+
+class SimulationEngineStatus(BaseModel):
+    unit_id: int
+    cycles_replayed: int
+    finished: bool
+
+
+class SimulationStatusResponse(BaseModel):
+    """Replay simulator status."""
+    running: bool
+    dataset: str
+    source: str
+    engines: List[SimulationEngineStatus]
+    ingested: Optional[int] = None
+    latest: Optional[List[TelemetryResponse]] = None
