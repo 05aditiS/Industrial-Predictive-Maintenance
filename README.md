@@ -33,30 +33,99 @@ On the dashboard, you can:
 - Review fleet health and select an engine to inspect its RUL, anomaly risk, health trend, and recent observations.
 - Ask the maintenance assistant a question and view its cited guidance and sensor deviations.
 
-## 🏗️ Architecture
+## 🏗️ System Architecture
 
-```text
-NASA C-MAPSS sensor cycles
-          │
-          ▼
-   src/data  ── RUL labels and engine-level split
-          │
-          ▼
-   src/features  ── causal rolling, difference, and trend features
-          │
-          ▼
-   src/models  ── XGBoost RUL + Isolation Forest anomaly detection
-          │
-          ▼
-   src/inference  ── streaming predictions and composite health score
-          │
-          ├──────────────► src/rag  ── cited maintenance guidance
-          ▼
-   src/api  ── telemetry, fleet, replay, and assistant endpoints
-          │
-          ▼
-   src/dashboard  ── browser-based fleet dashboard
+The platform has two parts: an **offline training pipeline** that builds the models, and an **online serving layer** that scores live telemetry and turns it into maintenance guidance.
+
+### Overview
+
+```mermaid
+flowchart TB
+    subgraph OFFLINE["Offline training pipeline"]
+        A["Raw telemetry<br/>NASA C-MAPSS FD001"] --> B["Ingestion and RUL labels<br/>src/data"]
+        B --> C["Causal feature engineering<br/>109 features, 10-cycle window<br/>src/features"]
+        C --> D["Engine-level split<br/>80 train / 20 validation engines"]
+        D --> E["XGBoost RUL model<br/>src/models"]
+        D --> F["Isolation Forest anomaly model<br/>src/models"]
+        D --> G["Healthy sensor baseline<br/>src/rag/sensor_context.py"]
+        E --> H["RUL serving artifacts<br/>models/rul_xgboost.joblib<br/>models/rul_feature_schema.json"]
+        F --> I["Anomaly serving artifacts<br/>models/anomaly_isolation_forest.joblib<br/>models/anomaly_scaler_metadata.json"]
+        G --> J["Healthy sensor baseline<br/>models/sensor_baseline.json"]
+    end
+
+    subgraph ONLINE["Online serving layer"]
+        K["Telemetry source<br/>live sensors or replay simulator"] --> L["FastAPI service<br/>src/api"]
+        L --> M["Real-time inference engine<br/>src/inference"]
+        H --> M
+        I --> M
+        M --> N["Composite health score<br/>Healthy / Warning / Critical"]
+        N --> O["Maintenance assistant<br/>src/rag"]
+        J --> O
+        P["Knowledge base<br/>docs/knowledge_base"] --> O
+        N --> Q["Operational dashboard<br/>/dashboard"]
+        O --> Q
+    end
 ```
+
+The `models/` directory also contains `rul_baseline_random_forest.joblib`, `rul_xgboost_uncapped.joblib`, and `rul_xgboost_capped125.joblib` experiment artifacts.
+
+### Real-time scoring of one cycle
+
+```mermaid
+flowchart LR
+    P["Telemetry packet<br/>unit_id, cycle,<br/>3 settings, 21 sensors"] --> Q["Validation<br/>rejects rul field,<br/>duplicate or old cycles"]
+    Q --> R["Per-engine buffer<br/>last 10 cycles"]
+    R --> S["109-feature vector"]
+    S --> T["XGBoost<br/>predicted RUL"]
+    S --> U["Isolation Forest<br/>anomaly score"]
+    T --> V["RUL risk<br/>125-cycle reference"]
+    U --> W["Anomaly risk<br/>train-derived bounds"]
+    V --> X["Health score<br/>0.5 x anomaly risk plus 0.5 x RUL risk"]
+    W --> X
+    X --> Y["Status<br/>Healthy / Warning / Critical"]
+```
+
+### Maintenance assistant flow
+
+```mermaid
+sequenceDiagram
+    participant D as Dashboard
+    participant API as FastAPI
+    participant E as InferenceEngine
+    participant R as RAGAssistant
+    participant KB as KnowledgeBase
+
+    D->>API: "GET /api/v1/engines/{unit_id}/recommendation"
+    API->>E: "get latest scored cycle for unit_id"
+    E-->>API: "health status, predicted RUL, features"
+    API->>R: "recommend result"
+    R->>R: "find sensors drifting from healthy baseline"
+    R->>KB: "search procedures using TF-IDF"
+    KB-->>R: "matching sections"
+    R-->>API: "guidance with citations"
+    API-->>D: "answer, cited sections, and drifting sensors"
+```
+
+The recommendation endpoint is `GET /api/v1/engines/{unit_id}/recommendation`.
+
+### Components
+
+| Layer | Module | Role |
+| :-- | :-- | :-- |
+| Data | `src/data` | Load C-MAPSS files, compute RUL labels, engine-level split |
+| Features | `src/features` | Rolling mean, std, RMS, kurtosis, difference, and slope over the last 10 cycles |
+| Models | `src/models` | Random Forest baseline, XGBoost RUL model, capping experiment, SHAP, Isolation Forest |
+| Inference | `src/inference` | Stateful cycle-by-cycle scoring with causal features |
+| API | `src/api` | REST endpoints, request validation, engine state, replay simulator |
+| Assistant | `src/rag` | Sensor-drift detection, document retrieval, cited answers |
+| Dashboard | `src/dashboard` | Fleet view, engine trends, assistant panel |
+
+**Design principles**
+
+- **No data leakage**: features use only current and past cycles; API requests cannot provide true RUL.
+- **Train once, serve many**: serving models are loaded at application startup and reused for requests.
+- **Shared ingestion path**: replay uses the same `EngineManager.ingest` path as live telemetry.
+- **Grounded guidance**: recommendations cite the knowledge-base sections used.
 
 ## 🧰 Tech Stack
 
